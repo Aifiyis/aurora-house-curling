@@ -553,7 +553,7 @@ function drawAim() {
   const spin = isAi ? S.aiPlan.spin : S.spin;
   const speed = isAi ? S.aiPlan.speed : 225 + (S.phase === 'charging' ? S.power : 36) * 3.6;
   const pts = predict(angle, speed, spin);
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  ctx.save();
   pts.forEach((p, i) => {
     ctx.beginPath(); ctx.arc(p.x, p.y, 3.6 - i / pts.length * 1.6, 0, 6.29);
     ctx.fillStyle = isAi ? 'rgba(0,170,160,0.9)' : 'rgba(255,140,30,0.95)'; ctx.fill();
