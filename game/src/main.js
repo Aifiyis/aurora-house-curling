@@ -525,7 +525,8 @@ function drawHud() {
   text('TEAL', 726, 50, 15, '#7fe8dc', 'center', 800, 'Arial, sans-serif');
   text(String(S.score.teal), 726, 88, 38, '#ffffff', 'center', 800, 'Arial, sans-serif');
   stonePips(806, 58, 'red'); stonePips(806, 94, 'teal');
-  text('stones left', 806, 122 - 96 + 96 - 84, 1, 'rgba(0,0,0,0)', 'left');
+  text('stones', 922, 58, 12, '#9fd8e8', 'left', 600, 'Arial, sans-serif');
+  text('left', 922, 94, 12, '#9fd8e8', 'left', 600, 'Arial, sans-serif');
   // aurora meter
   text('AURORA', 1010, 50, 13, '#a9ffe0', 'left', 800, 'Arial, sans-serif');
   rr2(1010, 66, 196, 17, 8); ctx.fillStyle = 'rgba(255,255,255,0.13)'; ctx.fill();
