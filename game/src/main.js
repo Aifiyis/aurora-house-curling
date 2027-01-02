@@ -1,23 +1,29 @@
-// AURORA HOUSE — Lantern Curling
+// LANTERN CURLING — Aurora Championship
 // An original curling game under a glass roof of northern lights. You are the RED skip;
-// the TEAL skip answers every stone. Sweeping paints a glowing aurora brush trail on the
-// ice and charges the Aurora meter: spend it mid-slide for an aurora glide that halves
-// friction and lets a dying stone reach the house. Four ends, four stones a side per end,
-// hammer to the side that did not score. Everything is drawn on one canvas over painted
-// arena art; sound is synthesized with WebAudio. No network, no libraries.
+// the TEAL skip answers every stone. Two sweepers scrub ahead of your running stone,
+// painting a wide aurora brush trail on the ice and charging the Aurora meter: spend it
+// mid-slide for an aurora glide that halves friction and lets a dying stone reach the
+// house. Four ends, four stones a side per end, hammer to the side that did not score.
+// Presentation (sweepers, brush trail, score pills) lives in aurora-art.js; physics,
+// the AI skip, input and sound live here. Painted arena art underneath, synthesized
+// WebAudio on top. No network, no libraries.
+
+import { PALETTE, paintBrushTrail, paintSweepers, paintScorePill } from './aurora-art.js';
 
 const W = 1280, H = 720;
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 
 // ---- sheet geometry (top-down, hack on the left, house on the right) ----
-const SHEET = { x: 70, y: 148, w: 1140, h: 452 };
+// The sheet fills the frame and the house/stones are oversized on purpose:
+// the whole end — ice, house, both teams, brush trail — must read at a glance.
+const SHEET = { x: 46, y: 138, w: 1188, h: 492 };
 const CY = SHEET.y + SHEET.h / 2;              // centre line
-const HACK = { x: 168, y: CY };
-const HOUSE = { x: 1032, y: CY };
-const RINGS = [112, 76, 42, 15];               // 12ft, 8ft, 4ft, button
-const STONE_R = 19;
-const HOG_X = 470, TEE_X = HOUSE.x, BACK_X = HOUSE.x + 150;
+const HACK = { x: 146, y: CY };
+const HOUSE = { x: 1012, y: CY };
+const RINGS = [142, 98, 55, 19];               // 12ft, 8ft, 4ft, button
+const STONE_R = 24;
+const HOG_X = 428, TEE_X = HOUSE.x, BACK_X = HOUSE.x + 162;
 const FRICTION = 72;                           // px/s^2 on pebbled ice
 const REST = 0.92;                             // stone-on-stone restitution
 const ENDS = 4, STONES_PER_END = 4;
@@ -316,8 +322,8 @@ iceCanvas.width = SHEET.w; iceCanvas.height = SHEET.h;
 (function paintIce() {
   const c = iceCanvas.getContext('2d');
   const g = c.createLinearGradient(0, 0, SHEET.w, SHEET.h);
-  g.addColorStop(0, '#9fc6da'); g.addColorStop(0.45, '#c8e2ec');
-  g.addColorStop(0.78, '#b5d6e4'); g.addColorStop(1, '#93bccd');
+  g.addColorStop(0, PALETTE.iceDeep); g.addColorStop(0.42, PALETTE.iceMid);
+  g.addColorStop(0.75, PALETTE.icePale); g.addColorStop(1, '#7fb2cb');
   c.fillStyle = g; c.fillRect(0, 0, SHEET.w, SHEET.h);
   // aurora sheen bands drifting across the sheet
   for (let i = 0; i < 7; i++) {
@@ -392,7 +398,7 @@ function drawSheet() {
   ctx.save(); rr2(SHEET.x, SHEET.y, SHEET.w, SHEET.h, 18); ctx.clip();
   ctx.drawImage(iceCanvas, SHEET.x, SHEET.y);
   // house rings, painted under the ice
-  const ringCols = ['rgba(24,86,160,0.82)', 'rgba(246,250,252,0.92)', 'rgba(198,32,48,0.85)', 'rgba(246,250,252,0.95)'];
+  const ringCols = [PALETTE.ringBlue, 'rgba(246,250,252,0.96)', PALETTE.ringRed, 'rgba(246,250,252,0.98)'];
   for (let i = 0; i < 4; i++) {
     ctx.beginPath(); ctx.arc(HOUSE.x, HOUSE.y, RINGS[i], 0, 6.29);
     ctx.fillStyle = ringCols[i]; ctx.fill();
@@ -447,10 +453,10 @@ function drawStone(st) {
   ctx.rotate(st.rot);
   const hg = ctx.createLinearGradient(-11, -6, 11, 6);
   hg.addColorStop(0, t.light); hg.addColorStop(0.4, t.handle); hg.addColorStop(1, t.deep);
-  ctx.fillStyle = hg; rr2(-11.5, -5.5, 23, 11, 5.5); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.75)';
-  ctx.beginPath(); ctx.ellipse(-4, -2.4, 5.5, 1.8, -0.25, 0, 6.29); ctx.fill();
+  ctx.fillStyle = hg; rr2(-15, -7, 30, 14, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1.4; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  ctx.beginPath(); ctx.ellipse(-5, -3, 7, 2.2, -0.25, 0, 6.29); ctx.fill();
   ctx.restore();
   if (st.moving && S.glide > 0 && st === activeStone()) {
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
@@ -461,38 +467,8 @@ function drawStone(st) {
 }
 
 function drawTrailsAndBrush() {
-  // aurora brush trail left by the sliding stone; sweeping makes it blaze
-  for (const st of S.stones) {
-    if (st.trail.length < 2) continue;
-    ctx.save(); ctx.lineCap = 'round';
-    for (let i = 1; i < st.trail.length; i++) {
-      const p = st.trail[i], q = st.trail[i - 1];
-      const a = p.life * (p.sweep ? 0.55 : 0.16);
-      ctx.strokeStyle = p.sweep ? `rgba(8,190,160,${Math.min(0.85,a+0.25)})` : `rgba(70,130,190,${a+0.1})`;
-      ctx.lineWidth = p.sweep ? 15 * p.life + 3 : 7 * p.life + 1;
-      ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(p.x, p.y); ctx.stroke();
-    }
-    ctx.restore();
-  }
-  const st = activeStone();
-  if (S.phase === 'sliding' && st && st.moving && S.sweeping) {
-    // two broom heads scrubbing just ahead of the stone
-    const sp = Math.hypot(st.vx, st.vy) || 1, ux = st.vx / sp, uy = st.vy / sp;
-    for (const side of [-1, 1]) {
-      const bx = st.x + ux * 30 - uy * side * 17 + Math.sin(S.time * 34 + side) * 4;
-      const by = st.y + uy * 30 + ux * side * 17 + Math.cos(S.time * 34 + side) * 4;
-      ctx.save(); ctx.translate(bx, by); ctx.rotate(Math.atan2(uy, ux) + side * 0.5);
-      ctx.strokeStyle = '#8a5a30'; ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-34, -side * 20); ctx.stroke();
-      const bg = ctx.createLinearGradient(-13, -6, 13, 6);
-      bg.addColorStop(0, '#ffe2a8'); bg.addColorStop(1, '#c98a3d');
-      ctx.fillStyle = bg; rr2(-14, -6.5, 28, 13, 5); ctx.fill();
-      ctx.strokeStyle = 'rgba(120,70,25,0.8)'; ctx.lineWidth = 1;
-      for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(i * 4, -6); ctx.lineTo(i * 4, 6); ctx.stroke(); }
-      ctx.restore();
-    }
-    text('SWEEP!', st.x, st.y - 44, 17, '#a9ffe0', 'center', 800, 'Arial, sans-serif');
-  }
+  // wide aurora brush trail under the stones; sweepers draw over them (draw())
+  for (const st of S.stones) paintBrushTrail(ctx, st.trail);
 }
 
 function stonePips(x, y, team) {
@@ -511,22 +487,22 @@ function stonePips(x, y, team) {
 }
 
 function drawHud() {
-  panel(46, 26, 1188, 96, 0.66);
-  text('AURORA HOUSE', 72, 58, 30, '#ffe3b0', 'left', 800);
-  text('LANTERN CURLING CHAMPIONSHIP', 74, 92, 13, '#9fd8e8', 'left', 700, 'Arial, sans-serif');
-  // end + hammer
-  text(`END ${Math.min(S.end, ENDS)} / ${ENDS}`, 452, 56, 21, '#ffffff', 'center', 800, 'Arial, sans-serif');
+  panel(46, 22, 1188, 100, 0.72);
+  text('LANTERN CURLING', 72, 56, 33, '#ffe3b0', 'left', 800);
+  text('AURORA CHAMPIONSHIP', 74, 94, 14, '#9fd8e8', 'left', 700, 'Arial, sans-serif');
+  // end + hammer, boxed so both read at thumbnail size
+  rr2(408, 36, 150, 72, 14);
+  ctx.fillStyle = 'rgba(255,196,110,0.16)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,196,110,0.55)'; ctx.lineWidth = 1.6; ctx.stroke();
+  text(`END ${Math.min(S.end, ENDS)} / ${ENDS}`, 483, 58, 23, '#ffffff', 'center', 800, 'Arial, sans-serif');
   const ht = TEAMS[S.hammer];
-  text(`🔨 HAMMER: ${S.hammer.toUpperCase()}`, 452, 90, 15, ht.light, 'center', 800, 'Arial, sans-serif');
-  // scores
-  text('RED', 620, 50, 15, '#ff9d94', 'center', 800, 'Arial, sans-serif');
-  text(String(S.score.red), 620, 88, 38, '#ffffff', 'center', 800, 'Arial, sans-serif');
-  text('—', 672, 84, 30, '#cfe6ef', 'center');
-  text('TEAL', 726, 50, 15, '#7fe8dc', 'center', 800, 'Arial, sans-serif');
-  text(String(S.score.teal), 726, 88, 38, '#ffffff', 'center', 800, 'Arial, sans-serif');
-  stonePips(806, 58, 'red'); stonePips(806, 94, 'teal');
-  text('stones', 922, 58, 12, '#9fd8e8', 'left', 600, 'Arial, sans-serif');
-  text('left', 922, 94, 12, '#9fd8e8', 'left', 600, 'Arial, sans-serif');
+  text(`🔨 HAMMER ${S.hammer.toUpperCase()}`, 483, 90, 15.5, ht.light, 'center', 800, 'Arial, sans-serif');
+  // score pills; the counting side gets a lantern-gold outline
+  const counting = countingStones();
+  const countingTeam = counting.length ? counting[0].team : null;
+  paintScorePill(ctx, 578, 36, 148, 72, 'YOU · RED', S.score.red, TEAMS.red, countingTeam === 'red');
+  paintScorePill(ctx, 738, 36, 148, 72, 'TEAL SKIP', S.score.teal, TEAMS.teal, countingTeam === 'teal');
+  stonePips(906, 56, 'red'); stonePips(906, 92, 'teal');
   // aurora meter
   text('AURORA', 1010, 50, 13, '#a9ffe0', 'left', 800, 'Arial, sans-serif');
   rr2(1010, 66, 196, 17, 8); ctx.fillStyle = 'rgba(255,255,255,0.13)'; ctx.fill();
@@ -555,7 +531,7 @@ function drawAim() {
   const pts = predict(angle, speed, spin);
   ctx.save();
   pts.forEach((p, i) => {
-    ctx.beginPath(); ctx.arc(p.x, p.y, 3.6 - i / pts.length * 1.6, 0, 6.29);
+    ctx.beginPath(); ctx.arc(p.x, p.y, 5.2 - i / pts.length * 2.2, 0, 6.29);
     ctx.fillStyle = isAi ? 'rgba(0,170,160,0.9)' : 'rgba(255,140,30,0.95)'; ctx.fill();
   });
   const end = pts[pts.length - 1];
@@ -631,9 +607,9 @@ function drawTitle() {
     ctx.fillStyle = g; ctx.fillRect(742, 92, 452, 452); ctx.restore();
     rr2(742, 92, 452, 452, 24); ctx.strokeStyle = 'rgba(255,196,110,0.55)'; ctx.lineWidth = 2; ctx.stroke();
   }
-  text('AURORA', 150, 150, 76, '#ffe3b0', 'left', 800);
-  text('HOUSE', 150, 228, 76, '#a9ffe0', 'left', 800);
-  text('Lantern Curling Championship', 154, 282, 24, '#ffffff', 'left', 600);
+  text('LANTERN', 150, 150, 76, '#ffe3b0', 'left', 800);
+  text('CURLING', 150, 228, 76, '#a9ffe0', 'left', 800);
+  text('Aurora Championship', 154, 282, 24, '#ffffff', 'left', 600);
   const lines = [
     'Four ends against the Teal Skip under the northern lights.',
     'Aim with the mouse, Q/E sets the curl, hold & release for weight.',
@@ -677,6 +653,10 @@ function draw() {
     }
   }
   for (const st of S.stones) if (!st.dead) drawStone(st);
+  const running = activeStone();
+  if (S.phase === 'sliding' && running && running.moving && S.sweeping) {
+    paintSweepers(ctx, running, S.time, TEAMS[running.team]);
+  }
   drawAim();
   drawParticles(0);
   drawHud();
@@ -747,13 +727,14 @@ function stageShot(name) {
   S.endScores = [{ red: 2, teal: 0 }, { red: 0, teal: 3 }, { red: 2, teal: 0 }];
   S.aurora = 68; S.time = 12.4;
   if (name === 'title') { S.screen = 'title'; return; }
-  // a live end: guards up, stones in the house, red counting one
-  stageStone('teal', HOUSE.x - 258, CY - 44, 0.4);
-  stageStone('red', HOUSE.x - 226, CY + 58, 2.1);
-  stageStone('teal', HOUSE.x - 38, CY - 52, 1.2);
-  stageStone('red', HOUSE.x + 44, CY + 30, 2.8);
-  stageStone('teal', HOUSE.x + 86, CY - 14, 0.9);
-  stageStone('red', HOUSE.x - 12, CY + 9, 1.7);
+  // a live end: guards up, a crowded house, red counting one
+  stageStone('teal', HOUSE.x - 308, CY + 96, 0.4);
+  stageStone('red', HOUSE.x - 252, CY + 132, 2.1);
+  stageStone('teal', HOUSE.x - 52, CY - 66, 1.2);
+  stageStone('red', HOUSE.x + 58, CY + 40, 2.8);
+  stageStone('teal', HOUSE.x + 104, CY - 20, 0.9);
+  stageStone('red', HOUSE.x - 14, CY + 12, 1.7);
+  stageStone('teal', HOUSE.x + 30, CY - 96, 2.4);
   S.thrown = { red: 3, teal: 3 }; S.turn = 'red';
   if (name === 'aim') {
     S.phase = 'charging'; S.power = 36; S.spin = 1;
@@ -765,13 +746,13 @@ function stageShot(name) {
     S.banner = { title: 'RED takes 2', sub: 'End 3 of 4 · hammer to TEAL next', scorer: 'red', pts: 2, last: false };
     S.screen = 'endbanner'; S.score = { red: 6, teal: 3 };
   } else { // cover: your last stone running, brooms down, aurora trail blazing
-    const st = stageStone('red', 712, CY - 64, 1.1);
-    st.moving = true; st.vx = 300; st.vy = 26; S.phase = 'sliding'; S.sweeping = true; S.glide = 1.4;
-    for (let i = 0; i < 90; i++) {
-      const t = i / 90;
-      st.trail.push({ x: 250 + t * 462, y: CY - 6 - Math.sin(t * 2.4) * 46 - t * 12, life: 0.25 + t * 0.75, sweep: t > 0.34 });
+    const st = stageStone('red', 706, CY - 84, 1.1);
+    st.moving = true; st.vx = 300; st.vy = 34; S.phase = 'sliding'; S.sweeping = true; S.glide = 1.4;
+    for (let i = 0; i < 110; i++) {
+      const t = i / 110;
+      st.trail.push({ x: 196 + t * 510, y: CY + 2 - Math.sin(t * 2.2) * 60 - t * 26, life: 0.3 + t * 0.7, sweep: t > 0.3 });
     }
-    burst(712, CY - 64, 60);
+    burst(706, CY - 84, 60);
     S.message = 'Sweep! Aurora glide burning — one stone to take the end'; S.messageT = 9;
   }
 }
